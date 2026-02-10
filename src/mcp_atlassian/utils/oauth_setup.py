@@ -420,9 +420,11 @@ def run_oauth_setup() -> int:
         or default_redirect
     )
 
+    from mcp_atlassian.utils.oauth import ATLASSIAN_OAUTH_SCOPES
+
     default_scope = os.getenv(
         "ATLASSIAN_OAUTH_SCOPE",
-        "read:jira-work write:jira-work read:confluence-space.summary offline_access",
+        " ".join(ATLASSIAN_OAUTH_SCOPES),
     )
     scope = (
         _prompt_for_input("OAuth Scopes (space-separated)", "ATLASSIAN_OAUTH_SCOPE")

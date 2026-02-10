@@ -23,6 +23,7 @@ from mcp_atlassian.jira.config import JiraConfig
 from mcp_atlassian.utils.environment import get_available_services
 from mcp_atlassian.utils.io import is_read_only_mode
 from mcp_atlassian.utils.logging import mask_sensitive
+from mcp_atlassian.utils.oauth import ATLASSIAN_OAUTH_SCOPES, is_oauth_enabled
 from mcp_atlassian.utils.tools import get_enabled_tools, should_include_tool
 
 from .confluence import confluence_mcp
@@ -506,6 +507,37 @@ main_mcp.mount(confluence_mcp, "confluence")
 @main_mcp.custom_route("/healthz", methods=["GET"], include_in_schema=False)
 async def _health_check_route(request: Request) -> JSONResponse:
     return await health_check(request)
+
+
+@main_mcp.custom_route(
+    "/.well-known/oauth-authorization-server", methods=["GET"], include_in_schema=False
+)
+async def _oauth_authorization_server(request: Request) -> JSONResponse:
+    if not is_oauth_enabled():
+        return JSONResponse({"error": "OAuth is not enabled"}, status_code=404)
+    return JSONResponse({
+        "issuer": "https://auth.atlassian.com",
+        "authorization_endpoint": "https://auth.atlassian.com/authorize",
+        "token_endpoint": "https://auth.atlassian.com/oauth/token",
+        "response_types_supported": ["code"],
+        "grant_types_supported": ["authorization_code", "refresh_token"],
+        "scopes_supported": list(ATLASSIAN_OAUTH_SCOPES),
+    })
+
+
+@main_mcp.custom_route(
+    "/.well-known/oauth-protected-resource", methods=["GET"], include_in_schema=False
+)
+async def _oauth_protected_resource(request: Request) -> JSONResponse:
+    if not is_oauth_enabled():
+        return JSONResponse({"error": "OAuth is not enabled"}, status_code=404)
+    proto = request.headers.get("x-forwarded-proto", request.url.scheme)
+    host = request.headers.get("x-forwarded-host", request.headers.get("host", ""))
+    base_url = f"{proto}://{host}"
+    return JSONResponse({
+        "resource": base_url,
+        "authorization_servers": ["https://auth.atlassian.com"],
+    })
 
 
 logger.info("Added /healthz endpoint for Kubernetes probes")

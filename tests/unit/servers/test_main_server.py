@@ -8,6 +8,7 @@ import httpx
 import pytest
 
 from mcp_atlassian.servers.main import UserTokenMiddleware, main_mcp
+from mcp_atlassian.utils.oauth import ATLASSIAN_OAUTH_SCOPES
 
 
 @pytest.mark.anyio
@@ -112,6 +113,74 @@ async def test_streamable_http_app_health_check_endpoint():
         response = await client.get("/healthz")
         assert response.status_code == 200
         assert response.json() == {"status": "ok"}
+
+
+@pytest.mark.anyio
+@patch.dict("os.environ", {"ATLASSIAN_OAUTH_ENABLE": "true"})
+async def test_oauth_authorization_server_endpoint():
+    """Test the OAuth authorization server metadata endpoint returns correct RFC 8414 response."""
+    app = main_mcp.http_app(transport="sse")
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get("/.well-known/oauth-authorization-server")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["issuer"] == "https://auth.atlassian.com"
+        assert data["authorization_endpoint"] == "https://auth.atlassian.com/authorize"
+        assert data["token_endpoint"] == "https://auth.atlassian.com/oauth/token"
+        assert data["response_types_supported"] == ["code"]
+        assert data["grant_types_supported"] == ["authorization_code", "refresh_token"]
+        assert data["scopes_supported"] == list(ATLASSIAN_OAUTH_SCOPES)
+        assert "code_challenge_methods_supported" not in data
+
+
+@pytest.mark.anyio
+@patch.dict("os.environ", {"ATLASSIAN_OAUTH_ENABLE": "true"})
+async def test_oauth_protected_resource_endpoint():
+    """Test the OAuth protected resource metadata endpoint returns correct RFC 9728 response."""
+    app = main_mcp.http_app(transport="sse")
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get("/.well-known/oauth-protected-resource")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert "resource" in data
+        assert data["authorization_servers"] == ["https://auth.atlassian.com"]
+
+
+@pytest.mark.anyio
+@patch.dict("os.environ", {"ATLASSIAN_OAUTH_ENABLE": "true"})
+async def test_oauth_protected_resource_respects_forwarded_headers():
+    """Test that the protected resource endpoint uses X-Forwarded-Proto and X-Forwarded-Host."""
+    app = main_mcp.http_app(transport="sse")
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get(
+            "/.well-known/oauth-protected-resource",
+            headers={
+                "X-Forwarded-Proto": "https",
+                "X-Forwarded-Host": "example.com",
+            },
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["resource"] == "https://example.com"
+
+
+@pytest.mark.anyio
+async def test_oauth_endpoints_return_404_when_disabled():
+    """Test that OAuth discovery endpoints return 404 when OAuth is not enabled."""
+    app = main_mcp.http_app(transport="sse")
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get("/.well-known/oauth-authorization-server")
+        assert response.status_code == 404
+
+        response = await client.get("/.well-known/oauth-protected-resource")
+        assert response.status_code == 404
 
 
 class TestUserTokenMiddleware:

@@ -37,6 +37,35 @@ HTTP_READ_TIMEOUT = 20
 HTTP_TIMEOUT = (HTTP_CONNECT_TIMEOUT, HTTP_READ_TIMEOUT)
 KEYRING_SERVICE_NAME = "mcp-atlassian-oauth"
 
+# OAuth scopes required by the MCP server. This is the single source of truth
+# for what permissions the server needs from Atlassian. Update this when adding
+# tools that require new scopes.
+ATLASSIAN_OAUTH_SCOPES: tuple[str, ...] = (
+    "read:jira-work",
+    "write:jira-work",
+    "read:jira-user",
+    "read:confluence-content.all",
+    "write:confluence-content",
+    "read:confluence-space.summary",
+    "search:confluence",
+    "offline_access",
+)
+
+
+def is_oauth_enabled() -> bool:
+    """Check whether OAuth is enabled via explicit flag or full OAuth config."""
+    if os.getenv("ATLASSIAN_OAUTH_ENABLE", "").lower() in ("true", "1", "yes"):
+        return True
+    return all(
+        os.getenv(var)
+        for var in (
+            "ATLASSIAN_OAUTH_CLIENT_ID",
+            "ATLASSIAN_OAUTH_CLIENT_SECRET",
+            "ATLASSIAN_OAUTH_REDIRECT_URI",
+            "ATLASSIAN_OAUTH_SCOPE",
+        )
+    )
+
 
 @dataclass
 class OAuthConfig:
