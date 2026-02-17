@@ -261,10 +261,24 @@ async def get_jira_fetcher(ctx: Context) -> JiraFetcher:
             )
             try:
                 user_jira_fetcher = JiraFetcher(config=user_specific_config)
-                current_user_id = user_jira_fetcher.get_current_user_account_id()
-                logger.debug(
-                    f"get_jira_fetcher: Validated Jira token for user ID: {current_user_id}"
-                )
+                try:
+                    current_user_id = user_jira_fetcher.get_current_user_account_id()
+                    logger.debug(
+                        f"get_jira_fetcher: Validated Jira token for user ID: {current_user_id}"
+                    )
+                except Exception as validation_err:
+                    # For OAuth tokens, the user-info endpoint may require scopes
+                    # (e.g., read:jira-user / read:me) that aren't in the token.
+                    # The token can still be valid for data endpoints (search, issues, etc.)
+                    # so we allow the fetcher to proceed without validation.
+                    if user_auth_type == "oauth":
+                        logger.warning(
+                            f"get_jira_fetcher: User-info validation failed for OAuth token "
+                            f"(this is expected if read:jira-user scope is not granted): {validation_err}. "
+                            f"Proceeding without validation - data endpoints may still work."
+                        )
+                    else:
+                        raise
                 request.state.jira_fetcher = user_jira_fetcher
                 return user_jira_fetcher
             except Exception as e:
@@ -429,30 +443,44 @@ async def get_confluence_fetcher(ctx: Context) -> ConfluenceFetcher:
             )
             try:
                 user_confluence_fetcher = ConfluenceFetcher(config=user_specific_config)
-                current_user_data = user_confluence_fetcher.get_current_user_info()
-                # Try to get email from Confluence if not provided (can happen with PAT)
-                derived_email = (
-                    current_user_data.get("email")
-                    if isinstance(current_user_data, dict)
-                    else None
-                )
-                display_name = (
-                    current_user_data.get("displayName")
-                    if isinstance(current_user_data, dict)
-                    else None
-                )
-                logger.debug(
-                    f"get_confluence_fetcher: Validated Confluence token. User context: Email='{user_email or derived_email}', DisplayName='{display_name}'"
-                )
+                try:
+                    current_user_data = user_confluence_fetcher.get_current_user_info()
+                    # Try to get email from Confluence if not provided (can happen with PAT)
+                    derived_email = (
+                        current_user_data.get("email")
+                        if isinstance(current_user_data, dict)
+                        else None
+                    )
+                    display_name = (
+                        current_user_data.get("displayName")
+                        if isinstance(current_user_data, dict)
+                        else None
+                    )
+                    logger.debug(
+                        f"get_confluence_fetcher: Validated Confluence token. User context: Email='{user_email or derived_email}', DisplayName='{display_name}'"
+                    )
+                    if (
+                        not user_email
+                        and derived_email
+                        and current_user_data
+                        and isinstance(current_user_data, dict)
+                        and current_user_data.get("email")
+                    ):
+                        request.state.user_atlassian_email = current_user_data["email"]
+                except Exception as validation_err:
+                    # For OAuth tokens, /rest/api/user/current may require scopes
+                    # (e.g., read:me) that aren't in the token. The token can still
+                    # be valid for data endpoints (search, content, etc.) so we
+                    # allow the fetcher to proceed without user-info validation.
+                    if user_auth_type == "oauth":
+                        logger.warning(
+                            f"get_confluence_fetcher: User-info validation failed for OAuth token "
+                            f"(this is expected if read:me scope is not granted): {validation_err}. "
+                            f"Proceeding without validation - data endpoints may still work."
+                        )
+                    else:
+                        raise
                 request.state.confluence_fetcher = user_confluence_fetcher
-                if (
-                    not user_email
-                    and derived_email
-                    and current_user_data
-                    and isinstance(current_user_data, dict)
-                    and current_user_data.get("email")
-                ):
-                    request.state.user_atlassian_email = current_user_data["email"]
                 return user_confluence_fetcher
             except Exception as e:
                 logger.error(
