@@ -1,82 +1,103 @@
-# MCP Atlassian
+# MCP Atlassian (Arkane Digital Fork)
 
-![PyPI Version](https://img.shields.io/pypi/v/mcp-atlassian)
-![PyPI - Downloads](https://img.shields.io/pypi/dm/mcp-atlassian)
-![PePy - Total Downloads](https://static.pepy.tech/personalized-badge/mcp-atlassian?period=total&units=international_system&left_color=grey&right_color=blue&left_text=Total%20Downloads)
-[![Run Tests](https://github.com/sooperset/mcp-atlassian/actions/workflows/tests.yml/badge.svg)](https://github.com/sooperset/mcp-atlassian/actions/workflows/tests.yml)
-![License](https://img.shields.io/github/license/sooperset/mcp-atlassian)
-[![Docs](https://img.shields.io/badge/docs-mintlify-blue)](https://personal-1d37018d.mintlify.app)
+Model Context Protocol (MCP) server for Atlassian Confluence and Jira. This is [Arkane Digital's fork](https://github.com/arkanedigital/mcp-atlassian) of [sooperset/mcp-atlassian](https://github.com/sooperset/mcp-atlassian), extended with HTTP transport, OAuth auto-discovery, and per-user authentication for multi-tenant deployments.
 
-Model Context Protocol (MCP) server for Atlassian products (Confluence and Jira). Supports both Cloud and Server/Data Center deployments.
+## Fork Additions
 
-https://github.com/user-attachments/assets/35303504-14c6-4ae4-913b-7c25ea511c3e
+- **HTTP/Streamable HTTP transport** - the upstream only supports stdio; this fork adds `sse` and `streamable-http` transports for running as a network service
+- **OAuth auto-discovery endpoints** - serves `.well-known/oauth-authorization-server` (RFC 8414) and `.well-known/oauth-protected-resource` (RFC 9728) so clients can auto-configure OAuth flows
+- **Per-user OAuth token pass-through** - each request carries its own bearer token; no shared Atlassian credentials on the server
+- **Header-based authentication** - supports `X-Atlassian-Cloud-Id` and `Authorization` headers for multi-tenant deployments
+- **Graceful OAuth token validation** - skips `/rest/api/user/current` validation for OAuth tokens that lack the `read:me` scope
 
-<details>
-<summary>Confluence Demo</summary>
+## How to Run
 
-https://github.com/user-attachments/assets/7fe9c488-ad0c-4876-9b54-120b666bb785
+### Local Development (HTTP + OAuth)
 
-</details>
+```bash
+cd mcp-atlassian
+uv sync
+source .venv/bin/activate
 
-## Quick Start
-
-### 1. Get Your API Token
-
-Go to https://id.atlassian.com/manage-profile/security/api-tokens and create a token.
-
-> For Server/Data Center, use a Personal Access Token instead. See [Authentication](https://personal-1d37018d.mintlify.app/docs/authentication).
-
-### 2. Configure Your IDE
-
-Add to your Claude Desktop or Cursor MCP configuration:
-
-```json
-{
-  "mcpServers": {
-    "mcp-atlassian": {
-      "command": "uvx",
-      "args": ["mcp-atlassian"],
-      "env": {
-        "JIRA_URL": "https://your-company.atlassian.net",
-        "JIRA_USERNAME": "your.email@company.com",
-        "JIRA_API_TOKEN": "your_api_token",
-        "CONFLUENCE_URL": "https://your-company.atlassian.net/wiki",
-        "CONFLUENCE_USERNAME": "your.email@company.com",
-        "CONFLUENCE_API_TOKEN": "your_api_token"
-      }
-    }
-  }
-}
+ATLASSIAN_OAUTH_ENABLE=true \
+  mcp-atlassian --transport streamable-http --port 11000
 ```
 
-> **Python 3.14 not yet supported.** Use `["--python=3.12", "mcp-atlassian"]` as args if needed.
+The server starts on `http://localhost:11000/mcp`.
 
-> **Server/Data Center users**: Use `JIRA_PERSONAL_TOKEN` instead of `JIRA_USERNAME` + `JIRA_API_TOKEN`. See [Authentication](https://personal-1d37018d.mintlify.app/docs/authentication) for details.
+### Environment Variables
 
-### 3. Start Using
+| Variable | Description |
+|----------|-------------|
+| `ATLASSIAN_OAUTH_ENABLE=true` | Required to enable OAuth discovery endpoints |
+| `CONFLUENCE_URL` | Confluence base URL (only needed for fallback/global auth) |
+| `CONFLUENCE_USERNAME` | Confluence username (only needed for fallback/global auth) |
+| `CONFLUENCE_API_TOKEN` | Confluence API token (only needed for fallback/global auth) |
+| `JIRA_URL` | Jira base URL (only needed for fallback/global auth) |
+| `JIRA_USERNAME` | Jira username (only needed for fallback/global auth) |
+| `JIRA_API_TOKEN` | Jira API token (only needed for fallback/global auth) |
 
-Ask your AI assistant to:
-- **"Find issues assigned to me in PROJ project"**
-- **"Search Confluence for onboarding docs"**
-- **"Create a bug ticket for the login issue"**
-- **"Update the status of PROJ-123 to Done"**
+When using per-user OAuth, the server does **not** need Atlassian credentials configured. Each MCP request carries its own bearer token via the `Authorization` header.
 
-## Documentation
+For fallback or global authentication (e.g., a shared service account), the original upstream environment variables still work.
 
-Full documentation is available at **[personal-1d37018d.mintlify.app](https://personal-1d37018d.mintlify.app)**.
+### Transport Options
 
-Documentation is also available in [llms.txt format](https://llmstxt.org/), which LLMs can consume easily:
-- [`llms.txt`](https://personal-1d37018d.mintlify.app/llms.txt) — documentation sitemap
-- [`llms-full.txt`](https://personal-1d37018d.mintlify.app/llms-full.txt) — complete documentation
+| Transport | Flag | Use Case |
+|-----------|------|----------|
+| `stdio` | `--transport stdio` | Default. For IDE integrations (Claude Desktop, Cursor) |
+| `sse` | `--transport sse --port 11000` | Server-Sent Events transport |
+| `streamable-http` | `--transport streamable-http --port 11000` | Raikoo and other HTTP clients |
 
-| Topic | Description |
-|-------|-------------|
-| [Installation](https://personal-1d37018d.mintlify.app/docs/installation) | uvx, Docker, pip, from source |
-| [Authentication](https://personal-1d37018d.mintlify.app/docs/authentication) | API tokens, PAT, OAuth 2.0 |
-| [Configuration](https://personal-1d37018d.mintlify.app/docs/configuration) | IDE setup, environment variables |
-| [HTTP Transport](https://personal-1d37018d.mintlify.app/docs/http-transport) | SSE, streamable-http, multi-user |
-| [Tools Reference](https://personal-1d37018d.mintlify.app/docs/tools-reference) | All Jira & Confluence tools |
-| [Troubleshooting](https://personal-1d37018d.mintlify.app/docs/troubleshooting) | Common issues & debugging |
+## Atlassian OAuth Setup
+
+Create an OAuth 2.0 (3LO) integration at [developer.atlassian.com](https://developer.atlassian.com/console/myapps/):
+
+1. **Create a new app** and select "OAuth 2.0 integration"
+2. Under **Authorization**, add **OAuth 2.0 (3LO)**
+3. **Set the callback URL** to your Raikoo instance's OAuth callback:
+   - Local: `http://localhost:3000/organization/{organizationId}/oauth/callback`
+   - Production: `https://your-domain.com/organization/{organizationId}/oauth/callback`
+4. Under **Permissions**, add the scopes you need:
+
+   **Confluence scopes:**
+   - `read:confluence-content.all`
+   - `write:confluence-content`
+   - `read:confluence-space.summary`
+   - `search:confluence`
+
+   **Jira scopes:**
+   - `read:jira-work`
+   - `write:jira-work`
+   - `read:jira-user`
+
+5. **Copy the Client ID and Client Secret**
+
+### Important Notes
+
+- **`offline_access`** is needed for refresh tokens. This scope is added to the authorization request URL, not configured in the app permissions panel.
+- **Do NOT add `openid`** - Atlassian does not support OpenID Connect.
+- The `audience=api.atlassian.com` parameter is automatically added by Raikoo when the authorization endpoint is `auth.atlassian.com`.
+- Atlassian requires a **Cloud ID** to route API calls to the correct site. This is passed via the `X-Atlassian-Cloud-Id` header.
+
+### Finding Your Cloud ID
+
+```bash
+curl https://your-site.atlassian.net/_edge/tenant_info
+# Returns: {"cloudId":"xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",...}
+```
+
+## Raikoo Setup
+
+1. In Raikoo, navigate to the **MCP Tool Wizard** (Project > Tools > Add Tool > MCP)
+2. Enter the server URL: `http://localhost:11000/mcp` (or your deployed URL)
+3. Select transport type: **HTTP**
+4. Add custom header: `X-Atlassian-Cloud-Id: {your-cloud-id}`
+5. The wizard auto-discovers OAuth endpoints from the server
+6. Enter your Atlassian OAuth **Client ID** and **Client Secret**
+7. Scopes auto-populate from the server's discovery endpoint
+8. Click **Save & Authorize** to start the OAuth flow
+9. After authorization, proceed to tool discovery to select which Confluence/Jira tools to enable
 
 ## Compatibility
 
@@ -96,17 +117,16 @@ Documentation is also available in [llms.txt format](https://llmstxt.org/), whic
 | `jira_create_issue` - Create issues | `confluence_create_page` - Create pages |
 | `jira_update_issue` - Update issues | `confluence_update_page` - Update pages |
 | `jira_transition_issue` - Change status | `confluence_add_comment` - Add comments |
-| `jira_get_issue_sla` - Calculate SLA metrics | `confluence_get_page_views` - Get page view stats (Cloud only) |
 
-See [Tools Reference](https://personal-1d37018d.mintlify.app/docs/tools-reference) for the complete list.
+See the upstream [Tools Reference](https://personal-1d37018d.mintlify.app/docs/tools-reference) for the complete list.
 
 ## Security
 
-Never share API tokens. Keep `.env` files secure. See [SECURITY.md](SECURITY.md).
+Never share API tokens or client secrets. Keep `.env` files out of version control. See [SECURITY.md](SECURITY.md).
 
-## Contributing
+## Upstream
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup.
+This fork is based on [sooperset/mcp-atlassian](https://github.com/sooperset/mcp-atlassian). Upstream documentation is available at [personal-1d37018d.mintlify.app](https://personal-1d37018d.mintlify.app).
 
 ## License
 
